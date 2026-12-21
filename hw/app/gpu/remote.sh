@@ -55,7 +55,8 @@ setup)
   say "packages (vllm pulls torch + transformers 5)"
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx ffmpeg curl rsync openssl build-essential >/dev/null   # gcc: triton compiles kernels
   service nginx stop >/dev/null 2>&1 || pkill -x nginx || true
-  $PY -m pip install -q vllm peft accelerate pyarrow matplotlib pillow huggingface_hub "brotli>=1.2" 2>&1 | grep -v "root user" | tail -3
+  $PY -m pip install -q -U pip >/dev/null 2>&1   # pip >= 25.1 resumes broken downloads (a large wheel came back corrupted on this host)
+  $PY -m pip install -q --resume-retries 20 vllm peft accelerate pyarrow matplotlib pillow huggingface_hub "brotli>=1.2" 2>&1 | grep -v "root user" | tail -3
   $PY -c "import torch,transformers,vllm,peft;print('cuda',torch.cuda.is_available(),torch.cuda.device_count(),'torch',torch.__version__,'tf',transformers.__version__,'vllm',vllm.__version__)" \
       | tee /dev/stderr | grep -q 'cuda True 2' || { echo "need torch.cuda True with 2 GPUs"; exit 1; }
   say "dataset + split.json + base model"
