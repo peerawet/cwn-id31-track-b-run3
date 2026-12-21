@@ -156,6 +156,14 @@ failover-gif)   # remote failover + gpu-failover.gif recorded from t0 + 22 s for
   T0=$(sed -n 's/^FAILOVER_T0 //p' "$L" | head -1); [ -n "$T0" ] || { echo "no FAILOVER_T0"; wait $FP; exit 1; }
   W=$(python3 -c "import datetime,time,sys;t=datetime.datetime.fromisoformat(sys.argv[1].replace('Z','+00:00')).timestamp();print(max(0,t+22-time.time()))" "$T0")
   say "t0=$T0 · gif starts in ${W}s"; sleep "$W"; "$0" gif gpu-failover 25; wait $FP; tail -5 "$L";;
+setup-bg)   # setup under nohup on the machine (a dropped ssh does not stop it) · keys go to a 600 file that setup deletes first
+  load_st
+  { printf "GH_DEPLOY_KEY_B64=%s\n" "$(base64 -w0 "$CFG/deploy-$TRACK")"
+      (cd /mnt/c && "$DOCKER" exec -i multi-account bash -lc '. /workspace/.env; printf "HF_TOKEN=%s\n" "$HF_TOKEN"'); } | ssh "${SSHO[@]}" -p "$PORT" "root@$HOST" 'umask 077; cat > ~/.setup.env; nohup bash -c "set -a; . ~/.setup.env; set +a; rm -f ~/.setup.env; bash ~/hw/gpu/remote.sh setup" > ~/setup.log 2>&1 < /dev/null & echo started'
+  for _ in $(seq 1 240); do sleep 15
+    st=$(rsh 'grep -c "setup done" ~/setup.log; pgrep -f "remote.sh setup" >/dev/null && echo run || echo end' 2>/dev/null | tr '\n' ' ')
+    case "$st" in 1*) rsh 'tail -n 4 ~/setup.log'; say "setup done"; exit 0;; 0*end*) rsh 'tail -n 15 ~/setup.log'; echo "setup failed"; exit 1;; esac
+  done; echo "setup timeout"; exit 1;;
 ssh) shift; rsh "$@";;
 *) sed -n '2,18p' "$0"; exit 2;;
 esac
