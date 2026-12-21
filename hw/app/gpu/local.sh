@@ -24,7 +24,7 @@ TRACK=b
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP=$(dirname "$HERE")
 REPO_ROOT=$(cd "$APP/../.." && pwd)
-CFG=$HOME/.config/cwn-hw
+CFG=$HOME/.config/cwn-hw-b3   # run 3 of track B next to run 2: own state, ports, compose project
 ST=$CFG/$TAG.instance
 KIT=$HOME/Teaching_CWN2026/05_Final_Homework/t0_kit
 HIDDEN_ZIP=$KIT/hidden_eval/hidden_eval_p03_invoiceflow.zip
@@ -33,8 +33,8 @@ IMAGE=${IMAGE:-pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime}
 DISK=${DISK:-80}
 export PATH=$HOME/.local/opt/node-v22.12.0-linux-x64/bin:$PATH NODE_PATH=$HOME/.local/opt/pw/node_modules
 mkdir -p "$CFG"; chmod 700 "$CFG"
-pw_copy() { cp "$APP/dashboard/timelapse.mjs" "$HOME/.local/opt/pw/timelapse-$TRACK.mjs"; echo "$HOME/.local/opt/pw/timelapse-$TRACK.mjs"; }  # ESM finds playwright there
-pw_e2e() { cp "$APP/gpu/e2e.mjs" "$HOME/.local/opt/pw/e2e-$TRACK.mjs"; echo "$HOME/.local/opt/pw/e2e-$TRACK.mjs"; }
+pw_copy() { cp "$APP/dashboard/timelapse.mjs" "$HOME/.local/opt/pw/timelapse-b3.mjs"; echo "$HOME/.local/opt/pw/timelapse-b3.mjs"; }  # ESM finds playwright there
+pw_e2e() { cp "$APP/gpu/e2e.mjs" "$HOME/.local/opt/pw/e2e-b3.mjs"; echo "$HOME/.local/opt/pw/e2e-b3.mjs"; }
 say() { echo "[local $(date -u +%H:%M:%S)] $*"; }
 vast() { (cd /mnt/c && "$DOCKER" exec -i multi-account bash -lc \
   'set -a; . /workspace/.env; set +a; /workspace/venv/bin/vastai "$@" --api-key "$VAST_API_KEY"' _ "$@"); }
@@ -93,7 +93,7 @@ start-json|end-json)
   scp -q -P "$PORT" "${SSHO[@]}" "$CFG/$N" "root@$HOST:evidence/evidence/live/$N"; say "$N -> evidence/live";;
 dash)
   P=${2:?train|eval}; load_st; M=$CFG/mirror-$TRACK; mkdir -p "$M/results/train" "$M/results/quality"
-  "$0" dash-stop >/dev/null 2>&1 || true; DP=$([ "$TRACK" = a ] && echo 3440 || echo 3441)
+  "$0" dash-stop >/dev/null 2>&1 || true; DP=$([ "$TRACK" = a ] && echo 3440 || echo 3442)
   nohup bash -c "while :; do rsync -a --include='*/' --include='*.csv' --include='*.jsonl' --include='PHASE' --exclude='*' \
      -e 'ssh ${SSHO[*]} -p $PORT' root@$HOST:hw/results/ '$M/results/' 2>/dev/null
      ssh ${SSHO[*]} -p $PORT root@$HOST 'cat ~/hw/PHASE; git -C ~/evidence rev-parse --short HEAD' > '$M/.meta' 2>/dev/null
@@ -131,11 +131,11 @@ web-gpu)
   W=$(wslpath -w "$APP")
   (cd /mnt/c && "$DOCKER" compose -p invoiceflow-demo stop >/dev/null 2>&1 || true
    "$DOCKER" compose --project-directory "$W" -f "$W\\docker-compose.yml" -f "$W\\gpu\\compose.gpu.yml" \
-     --env-file "$(wslpath -w "$E")" -p invoiceflow-gpu up -d --build db web tunnel 2>&1 | tail -3)
+     --env-file "$(wslpath -w "$E")" -p invoiceflow-gpu3 up -d --build db web tunnel 2>&1 | tail -3)
   for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:3430/api/health)" = 200 ] && break; sleep 3; done
   curl -s -m 3 http://127.0.0.1:3430/api/health; echo;;
 web-gpu-down)
-  W=$(wslpath -w "$APP"); (cd /mnt/c && "$DOCKER" compose -p invoiceflow-gpu down 2>&1 | tail -1);;
+  W=$(wslpath -w "$APP"); (cd /mnt/c && "$DOCKER" compose -p invoiceflow-gpu3 down 2>&1 | tail -1);;
 e2e)
   load_st; T=$CFG/hid-$TRACK; [ -d "$T/hidden_eval" ] || python3 -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$HIDDEN_ZIP" "$T"
   IDS=$(python3 -c "import csv,hashlib,sys

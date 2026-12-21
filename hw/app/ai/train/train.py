@@ -430,8 +430,15 @@ class Samples:
     def prompt_inputs(self, row):
         return self.p(text=[self.prompt], images=[self.image(row)], return_tensors="pt")
 
+    tensor_dir = None   # set by cmd_train when `train.py precompute` ran in the setup phase
+
     def train_inputs(self, row):
         """Prompt + answer JSON + <|im_end|>; labels = -100 for every token before the answer."""
+        if self.tensor_dir is not None:
+            p = Path(self.tensor_dir) / f"{row['id']}.pt"
+            if p.exists():
+                import torch
+                return torch.load(p)
         img = self.image(row)
         full = self.p(text=[self.prompt + answer_text(row["target"]) + "<|im_end|>"], images=[img], return_tensors="pt")
         n = self._nprompt.get(row["id"])
@@ -526,6 +533,35 @@ def plot_curves(out: Path) -> None:
 
 
 # --------------------------------------------------------------------------- train
+_PRE = {}
+
+
+def _pre_one(row):
+    import torch
+    t = _PRE["samples"].train_inputs(row)
+    torch.save(dict(t), Path(_PRE["out"]) / f"{row['id']}.pt")
+    return row["id"]
+
+
+def cmd_precompute(a) -> None:
+    """Setup phase: run the processor once for every train/val sample (the same inputs train() builds each step)
+    and save them, so training is GPU-bound instead of waiting for CPU image processing (K4)."""
+    import multiprocessing as mp
+    from transformers import AutoProcessor
+    data = Path(a.data); out = data / "tensors"; out.mkdir(parents=True, exist_ok=True)
+    system_prompt, _src = load_system_prompt(a.prompt)
+    _PRE["samples"] = Samples(AutoProcessor.from_pretrained(BASE_MODEL), system_prompt, a.image_size, cache=False)
+    _PRE["out"] = str(out)
+    rows = load_split(data, "train") + load_split(data, "val")
+    t0 = time.time()
+    with mp.get_context("fork").Pool(min(24, os.cpu_count() or 4)) as pool:
+        for i, _ in enumerate(pool.imap_unordered(_pre_one, rows, chunksize=4), 1):
+            if i % 100 == 0:
+                print(f"precompute {i}/{len(rows)} ({time.time() - t0:.0f}s)", flush=True)
+    (out / "DONE").write_text(str(len(rows)))
+    print(f"precompute done: {len(rows)} samples in {time.time() - t0:.0f}s -> {out}", flush=True)
+
+
 def cmd_train(a) -> dict:
     t0 = time.time()
     ts_start = now_utc()
@@ -568,6 +604,10 @@ def cmd_train(a) -> dict:
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=0.0)
     sched = get_cosine_schedule_with_warmup(opt, num_warmup_steps=warmup_steps, num_training_steps=total_steps)
     samples = Samples(processor, system_prompt, a.image_size, cache=not a.no_cache)
+    tdir = Path(a.data) / "tensors"
+    if (tdir / "DONE").exists():
+        samples.tensor_dir = str(tdir)
+        progress(f"using precomputed processor outputs from {tdir} (GPU does not wait for CPU preprocessing)")
 
     f_tr = open(out / "train-log.csv", "w", newline="")
     f_va = open(out / "val-log.csv", "w", newline="")
@@ -889,7 +929,7 @@ def apply_smoke(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["prepare", "train", "validate", "all", "selftest"])
+    ap.add_argument("cmd", choices=["prepare", "precompute", "train", "validate", "all", "selftest"])
     ap.add_argument("--data", default=str(HERE / "data"), help="folder for images + train/val.jsonl")
     ap.add_argument("--out", default=str(RESULTS_TRAIN), help="results/train (split.json, logs, weights/)")
     ap.add_argument("--src", help="folder of already-downloaded parquet files (test files are ignored)")
@@ -927,6 +967,8 @@ def main() -> None:
         apply_smoke(a)
     if a.cmd == "prepare":
         cmd_prepare(a)
+    elif a.cmd == "precompute":
+        cmd_precompute(a)
     elif a.cmd == "train":
         cmd_train(a)
     elif a.cmd == "validate":

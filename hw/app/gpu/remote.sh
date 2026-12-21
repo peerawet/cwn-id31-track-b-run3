@@ -17,7 +17,7 @@ set -euo pipefail
 NONCE=e0ucnl7yn7wj
 TAG=hw-31b-e0ucnl
 EXAMINEE=31b
-REPO=peerawet/cwn-id31-track-b
+REPO=peerawet/cwn-id31-track-b-run3
 HW=$HOME/hw
 R=$HW/results
 EV=$HOME/evidence
@@ -72,6 +72,8 @@ print("K6 self-check: train", len(sp["train"]), "val", len(sp["val"]), "overlap 
 sys.exit(1 if bad or (len(sp["train"]), len(sp["val"])) != (425, 50) else 0)
 PY
   $PY -c "from huggingface_hub import snapshot_download as s;print(s('Qwen/Qwen3-VL-2B-Instruct'))"
+  say "precompute processor outputs (train + val) so training is GPU-bound"
+  ( cd "$HW/ai/train" && $PY train.py precompute --data "$HW/data" --prompt "$R/train/prompt.md" )
   say "setup done";;
 train)
   phase train
